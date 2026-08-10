@@ -8,6 +8,7 @@ well-owned reports" consolidation described on the resume.
 Run with: streamlit run dashboard/app.py
 """
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -20,6 +21,19 @@ import streamlit as st
 BASE_DIR = Path(__file__).resolve().parent.parent
 WAREHOUSE_PATH = BASE_DIR / "warehouse" / "warehouse.db"
 SRC_DIR = BASE_DIR / "src"
+GEOJSON_PATH = BASE_DIR / "assets" / "canada_provinces.geojson"
+
+# Our warehouse models "region" at a coarser grain than individual provinces
+# (Atlantic Canada is one store region, not four) — this expands each region
+# to every province it actually covers so the whole country gets shaded,
+# rather than leaving Atlantic Canada blank on the map.
+REGION_TO_PROVINCES = {
+    "Ontario": ["Ontario"],
+    "Quebec": ["Quebec"],
+    "British Columbia": ["British Columbia"],
+    "Alberta": ["Alberta"],
+    "Atlantic": ["New Brunswick", "Nova Scotia", "Prince Edward Island", "Newfoundland and Labrador"],
+}
 
 BLUE = "#3B82F6"
 GREEN = "#22C55E"
@@ -70,10 +84,19 @@ st.markdown(
     .top-header .brand { display: flex; align-items: center; gap: 12px; }
     .top-header .mark { width: 38px; height: 38px; border-radius: 11px; background: #14171F; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; }
     .top-header h1 { margin: 0; font-size: 26px; font-weight: 800; color: #14171F; }
-    .stat-pills { display: flex; gap: 28px; flex-wrap: wrap; }
-    .stat-pill { display: flex; align-items: center; gap: 10px; }
-    .stat-pill .num { font-size: 22px; font-weight: 800; color: #14171F; }
-    .stat-pill .lbl { font-size: 11.5px; color: #9CA3AF; line-height: 1.25; max-width: 12ch; }
+    .stat-plain { display: flex; gap: 36px; flex-wrap: wrap; }
+    .stat-item { display: flex; align-items: center; gap: 12px; }
+    .stat-item .num { font-size: 28px; font-weight: 800; color: #14171F; letter-spacing: -0.01em; }
+    .stat-item .lbl { font-size: 11.5px; color: #9CA3AF; line-height: 1.35; }
+
+    /* Minimal, rounded sidebar controls (visual nod to the icon-rail reference,
+       while keeping the real functional filters instead of decorative icons) */
+    section[data-testid="stSidebar"] .stDateInput input,
+    section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
+        border-radius: 12px !important; border-color: #E5EAF1 !important;
+    }
+    section[data-testid="stSidebar"] h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #9CA3AF; }
+    span[data-baseweb="tag"] { border-radius: 8px !important; }
 
     .legend-row { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
     .legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
@@ -139,6 +162,34 @@ def donut_with_center(labels, values, colors, center_value, center_label, height
     return fig
 
 
+@st.cache_data
+def _load_geojson():
+    return json.loads(GEOJSON_PATH.read_text(encoding="utf-8"))
+
+
+def render_canada_map(by_region: pd.DataFrame, height=270):
+    geojson = _load_geojson()
+
+    rows = []
+    for _, r in by_region.iterrows():
+        for province in REGION_TO_PROVINCES.get(r["region"], []):
+            rows.append({"province": province, "revenue": r["revenue"], "region": r["region"]})
+    province_df = pd.DataFrame(rows)
+
+    fig = px.choropleth(
+        province_df, geojson=geojson, locations="province", featureidkey="properties.name",
+        color="revenue", color_continuous_scale=["#EAF1FE", BLUE], hover_name="province",
+        hover_data={"province": False, "revenue": ":$,.0f"},
+    )
+    fig.update_geos(fitbounds="locations", visible=False, bgcolor="rgba(0,0,0,0)")
+    fig.update_layout(
+        height=height, margin=dict(t=0, b=0, l=0, r=0), paper_bgcolor="rgba(0,0,0,0)",
+        coloraxis_showscale=False, font=dict(family="Plus Jakarta Sans, sans-serif"),
+    )
+    fig.update_traces(marker_line_color="#FFFFFF", marker_line_width=1.2)
+    return fig
+
+
 def render_legend(items):
     rows = "".join(
         f'<div class="legend-row"><span class="legend-dot" style="background:{color};"></span>'
@@ -159,9 +210,9 @@ st.markdown(
             <div class="mark">🗄️</div>
             <h1>Retail Analytics</h1>
         </div>
-        <div class="stat-pills">
-            <div class="stat-pill"><span class="num">${df['revenue'].sum()/1e6:.1f}M</span><span class="lbl">Total revenue across all channels</span></div>
-            <div class="stat-pill"><span class="num">{df['sale_id'].nunique():,}</span><span class="lbl">Orders processed and QA-validated</span></div>
+        <div class="stat-plain">
+            <div class="stat-item"><span class="num">${df['revenue'].sum()/1e6:.1f}M</span><span class="lbl">Total revenue<br>across all channels</span></div>
+            <div class="stat-item"><span class="num">{df['sale_id'].nunique():,}</span><span class="lbl">Orders processed<br>and QA-validated</span></div>
         </div>
     </div>
     """,
@@ -211,19 +262,21 @@ with row1_a:
 
 with row1_b:
     with st.container(border=True):
-        st.markdown('<div class="card-title">Revenue by Channel</div><div class="card-sub">Retail vs. online, split by category mix</div>', unsafe_allow_html=True)
-        by_channel = df.groupby("channel", as_index=False)["revenue"].sum().sort_values("revenue", ascending=False)
-        ch_colors = [BLUE, ORANGE, GREEN, GRAY][: len(by_channel)]
-        top_cat = df.groupby("category", as_index=False)["revenue"].sum().sort_values("revenue", ascending=False).iloc[0]
-        d3, d4 = st.columns([1, 1])
-        with d3:
-            st.plotly_chart(
-                donut_with_center(by_channel["channel"], by_channel["revenue"], ch_colors, top_cat["category"], "Top category"),
-                use_container_width=True, config={"displayModeBar": False},
-            )
-        with d4:
-            st.write("")
-            render_legend([(c, col, f"${v/1e6:.1f}M") for c, col, v in zip(by_channel["channel"], ch_colors, by_channel["revenue"])])
+        st.markdown('<div class="card-title">Map Preview</div><div class="card-sub">Revenue by province — darker shade means higher revenue</div>', unsafe_allow_html=True)
+        top_region = by_region.iloc[0]
+        st.markdown(
+            f"""
+            <div style="position:relative;">
+              <div style="position:absolute; top:8px; left:8px; z-index:2; background:#14171F; color:#fff;
+                          border-radius: 14px; padding: 10px 16px; box-shadow: 0 8px 20px rgba(20,23,31,0.25);">
+                <div style="font-size:17px; font-weight:800;">${top_region['revenue']/1e6:.2f}M</div>
+                <div style="font-size:10.5px; color:#B8BEC9;">{top_region['region']}</div>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(render_canada_map(by_region), use_container_width=True, config={"displayModeBar": False})
 
 # --- Row 2: Details (stats + trend wave) | Category Trend (pill-labeled lines) ---
 row2_a, row2_b = st.columns(2)
@@ -241,6 +294,15 @@ with row2_a:
             x=trend["full_date"], y=trend["smooth"], mode="lines", line=dict(color=BLUE, width=2.5, shape="spline"),
             fill="tozeroy", fillcolor="rgba(59,130,246,0.10)",
         ))
+        peak = trend.loc[trend["smooth"].idxmax()]
+        first_val = trend["smooth"].iloc[0]
+        delta_pct = ((peak["smooth"] - first_val) / first_val) * 100 if first_val else 0
+        fig_wave.add_annotation(
+            x=peak["full_date"], y=peak["smooth"], text=f"<b>${peak['smooth']/1000:.0f}K</b>  <span style='color:#86EFAC'>+{delta_pct:.0f}%</span>",
+            showarrow=True, arrowhead=0, arrowcolor="#14171F", ax=0, ay=-38,
+            font=dict(size=11, color="#fff", family="Plus Jakarta Sans, sans-serif"),
+            bgcolor="#14171F", borderpad=7,
+        )
         st.plotly_chart(style_fig(fig_wave, height=180), use_container_width=True, config={"displayModeBar": False})
 
 with row2_b:
@@ -254,6 +316,9 @@ with row2_b:
         )
         fig_lines = go.Figure()
         line_colors = [BLUE, GREEN, ORANGE]
+        top_cat_name = top3_cats[0]
+        top_cat_sub = monthly_cat[monthly_cat["category"] == top_cat_name]
+        peak_month = top_cat_sub.loc[top_cat_sub["revenue"].idxmax()] if len(top_cat_sub) else None
         for cat, color in zip(top3_cats, line_colors):
             sub = monthly_cat[monthly_cat["category"] == cat]
             fig_lines.add_trace(go.Scatter(
@@ -266,6 +331,14 @@ with row2_b:
                     x=last["month_name"], y=last["revenue"], text=f"  {cat}  ", showarrow=False,
                     font=dict(size=10, color="#fff", family="Plus Jakarta Sans, sans-serif"), bgcolor=color, borderpad=4, xanchor="left",
                 )
+        if peak_month is not None:
+            fig_lines.add_annotation(
+                x=peak_month["month_name"], y=peak_month["revenue"],
+                text=f"<b>${peak_month['revenue']/1000:.0f}K</b> peak",
+                showarrow=True, arrowhead=0, arrowcolor="#14171F", ax=0, ay=-32,
+                font=dict(size=10.5, color="#fff", family="Plus Jakarta Sans, sans-serif"),
+                bgcolor="#14171F", borderpad=6,
+            )
         st.plotly_chart(style_fig(fig_lines, height=250), use_container_width=True, config={"displayModeBar": False})
 
 # --- Row 3: Product performance ---
