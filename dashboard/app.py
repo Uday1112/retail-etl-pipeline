@@ -21,17 +21,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 WAREHOUSE_PATH = BASE_DIR / "warehouse" / "warehouse.db"
 SRC_DIR = BASE_DIR / "src"
 
-BLUE = "#2563EB"
-GREEN = "#16A34A"
-AMBER = "#D97706"
-RED = "#EF4444"
-PURPLE = "#7C3AED"
-TEAL = "#0891B2"
-GRAY = "#6B7280"
-DARK = "#111827"
-PALETTE = [BLUE, GREEN, AMBER, RED, PURPLE, TEAL, GRAY]
+AMBER = "#E8A33D"
+TEAL = "#3FB8A6"
+CORAL = "#E2637A"
+SLATE = "#7C8AA5"
+SAGE = "#8FAE7D"
+CREAM = "#EDEDED"
+MUTED = "#9B9FA8"
+PALETTE = [AMBER, TEAL, CORAL, SLATE, SAGE, "#C77DFF"]
 
-st.set_page_config(page_title="Retail Analytics — Multi-Source ETL Pipeline", layout="wide", page_icon="🗄️")
+st.set_page_config(page_title="Retail Analytics — Multi-Source ETL Pipeline", layout="wide", page_icon="🏷️")
 
 
 def _bootstrap_if_needed() -> None:
@@ -54,20 +53,30 @@ _bootstrap_if_needed()
 st.markdown(
     """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap');
+
     .app-header {
-        display: flex; align-items: center; gap: 16px;
-        padding: 18px 22px; border-radius: 14px;
-        background: linear-gradient(135deg, rgba(37,99,235,0.10), rgba(22,163,74,0.06));
-        border: 1px solid rgba(37,99,235,0.20);
-        margin-bottom: 20px;
+        display: flex; align-items: center; gap: 18px;
+        padding: 20px 24px; border-radius: 4px;
+        background: #1D2027;
+        border-left: 4px solid #E8A33D;
+        margin-bottom: 22px;
     }
-    .app-header .icon { font-size: 34px; }
-    .app-header h1 { margin: 0; font-size: 24px; font-weight: 700; color: #111827; }
-    .app-header p { margin: 4px 0 0 0; color: #6B7280; font-size: 13.5px; }
+    .app-header .icon { font-size: 30px; }
+    .app-header h1 {
+        margin: 0; font-family: 'Bebas Neue', sans-serif; font-size: 34px; font-weight: 400;
+        letter-spacing: 0.03em; color: #EDEDED; text-transform: uppercase;
+    }
+    .app-header p { margin: 5px 0 0 0; color: #9B9FA8; font-size: 13.5px; max-width: 70ch; }
+
+    h1, h2, h3 { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.02em; text-transform: uppercase; font-weight: 400 !important; }
+
     div[data-testid="stMetric"] {
-        background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px;
+        background: #1D2027; border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid #E8A33D;
+        border-radius: 4px; padding: 14px 16px;
     }
-    div[data-testid="stMetricLabel"] { color: #6B7280 !important; }
+    div[data-testid="stMetricLabel"] { color: #9B9FA8 !important; text-transform: uppercase; font-size: 11.5px !important; letter-spacing: 0.04em; }
+    div[data-testid="stMetricValue"] { color: #EDEDED !important; font-family: 'Bebas Neue', sans-serif; font-size: 30px !important; letter-spacing: 0.01em; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -97,10 +106,10 @@ def load_data():
 def style_fig(fig, height=340):
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font_color=DARK, height=height, margin=dict(t=40, b=10, l=10, r=10),
+        font_color=CREAM, height=height, margin=dict(t=40, b=10, l=10, r=10),
     )
-    fig.update_xaxes(gridcolor="rgba(0,0,0,0.06)")
-    fig.update_yaxes(gridcolor="rgba(0,0,0,0.06)")
+    fig.update_xaxes(gridcolor="rgba(255,255,255,0.08)")
+    fig.update_yaxes(gridcolor="rgba(255,255,255,0.08)")
     return fig
 
 
@@ -154,21 +163,21 @@ c4.metric("Units Sold", f"{df['quantity'].sum():,}")
 # --- View 2: Sales Trend ---
 st.header("2. Sales Trend")
 trend = df.groupby("full_date", as_index=False)["revenue"].sum()
-fig_trend = go.Figure(go.Scatter(x=trend["full_date"], y=trend["revenue"], mode="lines", line=dict(color=BLUE, width=2), fill="tozeroy", fillcolor="rgba(37,99,235,0.08)"))
+fig_trend = go.Figure(go.Scatter(x=trend["full_date"], y=trend["revenue"], mode="lines", line=dict(color=AMBER, width=2), fill="tozeroy", fillcolor="rgba(232,163,61,0.12)"))
 fig_trend.update_layout(title="Daily Revenue")
 st.plotly_chart(style_fig(fig_trend), use_container_width=True)
 
 col_a, col_b = st.columns(2)
 with col_a:
     monthly = df.groupby(["year", "month_name", "month"], as_index=False)["revenue"].sum().sort_values("month")
-    fig_month = px.bar(monthly, x="month_name", y="revenue", title="Revenue by Month", color_discrete_sequence=[BLUE])
+    fig_month = px.bar(monthly, x="month_name", y="revenue", title="Revenue by Month", color_discrete_sequence=[AMBER])
     st.plotly_chart(style_fig(fig_month), use_container_width=True)
 with col_b:
     dow_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     dow = df.groupby("day_of_week", as_index=False)["revenue"].sum()
     dow["day_of_week"] = pd.Categorical(dow["day_of_week"], categories=dow_order, ordered=True)
     dow = dow.sort_values("day_of_week")
-    fig_dow = px.bar(dow, x="day_of_week", y="revenue", title="Revenue by Day of Week", color_discrete_sequence=[GREEN])
+    fig_dow = px.bar(dow, x="day_of_week", y="revenue", title="Revenue by Day of Week", color_discrete_sequence=[TEAL])
     st.plotly_chart(style_fig(fig_dow), use_container_width=True)
 
 # --- View 3: Product Performance ---
@@ -186,7 +195,7 @@ with col_d:
         .sort_values("revenue", ascending=False)
         .head(10)
     )
-    fig_top = px.bar(top_products, x="revenue", y="product_name", orientation="h", title="Top 10 Products by Revenue", color_discrete_sequence=[BLUE])
+    fig_top = px.bar(top_products, x="revenue", y="product_name", orientation="h", title="Top 10 Products by Revenue", color_discrete_sequence=[AMBER])
     fig_top.update_layout(yaxis={"categoryorder": "total ascending"})
     st.plotly_chart(style_fig(fig_top), use_container_width=True)
 
@@ -226,7 +235,7 @@ with col_h:
             "revenue": [linked["revenue"].sum(), df[df["customer_id"].isna()]["revenue"].sum()],
         }
     )
-    fig_walkin = px.pie(walk_in_share, names="type", values="revenue", title="Identified vs. Walk-in Revenue", hole=0.5, color_discrete_sequence=[BLUE, GRAY])
+    fig_walkin = px.pie(walk_in_share, names="type", values="revenue", title="Identified vs. Walk-in Revenue", hole=0.5, color_discrete_sequence=[AMBER, MUTED])
     st.plotly_chart(style_fig(fig_walkin), use_container_width=True)
 
 st.caption(
